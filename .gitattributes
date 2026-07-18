@@ -1,0 +1,13 @@
+* text=auto
+
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.sh text eol=lf
+*.in text eol=lf
+deploy/S82lighttpd-cb-scanner text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+Makefile text eol=lf

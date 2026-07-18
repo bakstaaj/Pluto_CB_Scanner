@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111514">
+  <title>CB-40 Scanner - Pluto Radio</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="rig">
+    <header class="brand">
+      <div>
+        <p class="eyebrow">Pluto radio appliance</p>
+        <h1>CB-40 <span>Scanner</span></h1>
+      </div>
+      <div class="header-actions">
+        <span class="connection-label" id="connectionLabel">Not checked</span>
+        <span class="dot" id="connectionDot" aria-hidden="true"></span>
+        <button class="icon-button" id="settingsButton" type="button" aria-label="Open settings" aria-expanded="false">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </header>
+
+    <section class="panel settings" id="settingsPanel" hidden>
+      <div class="settings-grid">
+        <label>API base URL
+          <input type="text" id="apiBase" placeholder="blank = this Pluto" spellcheck="false">
+        </label>
+        <label>Upconverter offset (Hz)
+          <input type="number" id="translationHz" value="125000000" step="1000">
+        </label>
+        <label class="check-label">
+          <input type="checkbox" id="simulate">
+          <span>Synthetic audio test (no RF or loopback cable; holds one channel)</span>
+        </label>
+        <label class="check-label">
+          <input type="checkbox" id="debugRaw">
+          <span>Show raw audio status</span>
+        </label>
+      </div>
+      <button class="secondary-button" id="checkConnection" type="button">Check connection</button>
+      <p class="warning">Synthetic audio does not report RF level or squelch state, so it cannot test channel detection. Use the separately guarded loopback tool for a cabled TX-to-RX test. This browser client never enables TX.</p>
+    </section>
+
+    <section class="panel display-panel" aria-live="polite">
+      <div class="lcd">
+        <div class="lcd-main">
+          <div class="channel-readout"><small>CHANNEL</small><strong id="channelNumber">--</strong></div>
+          <div class="frequency-readout"><strong id="sourceFrequency">--.--- MHz</strong><small id="loFrequency">LO --.--- MHz</small></div>
+        </div>
+        <div class="lcd-status">
+          <span class="state-badge" id="stateBadge">IDLE</span>
+          <div class="signal-block">
+            <span id="levelText">-- dBFS</span>
+            <div class="meter" id="signalMeter" aria-label="Signal level"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel controls">
+      <div class="primary-actions">
+        <button class="primary-button" id="scanButton" type="button">Full Scan</button>
+        <button class="secondary-button danger" id="stopReceiverButton" type="button">Stop receiver</button>
+      </div>
+      <div class="audio-row">
+        <span>Receiver audio</span>
+        <audio id="audioPlayer" controls preload="none"></audio>
+      </div>
+      <div class="control-grid">
+        <label>Squelch <output id="squelchValue">-70 dBFS</output>
+          <input type="range" id="squelch" min="-100" max="-20" value="-70" step="1">
+        </label>
+        <label>Hold after silence <output id="holdValue">5.0 s</output>
+          <input type="range" id="holdSeconds" min="1" max="15" value="5" step="0.5">
+        </label>
+        <label>Candidate check <output id="dwellValue">350 ms</output>
+          <input type="range" id="dwellMs" min="200" max="1200" value="350" step="50">
+        </label>
+        <label>RX gain <output id="gainValue">55 dB</output>
+          <input type="range" id="gainDb" min="0" max="73" value="55" step="1">
+        </label>
+        <label>Audio gain <output id="outputGainValue">8.0x firmware</output>
+          <input type="range" id="outputGain" min="8" max="16" value="8" step="0.5">
+        </label>
+      </div>
+    </section>
+
+    <section class="panel channel-panel">
+      <div class="section-title"><span>40 channels</span><span>Click a channel to hold</span></div>
+      <div class="channel-grid" id="channelGrid"></div>
+    </section>
+
+    <p class="status-line" id="statusLine">Ready.</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+#!/bin/sh
+
+DAEMON=/usr/sbin/lighttpd
+CONF=/etc/lighttpd-cb-scanner.conf
+PIDFILE=/var/run/lighttpd-cb-scanner.pid
+NAME=lighttpd-cb-scanner
+
+start() {
+  if [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "$NAME already running"
+    return 0
+  fi
+  echo "Starting $NAME"
+  start-stop-daemon -S -q -p "$PIDFILE" -x "$DAEMON" -- -f "$CONF"
+}
+
+stop() {
+  echo "Stopping $NAME"
+  start-stop-daemon -K -q -p "$PIDFILE" 2>/dev/null || true
+  rm -f "$PIDFILE"
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; sleep 1; start ;;
+  status)
+    if [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+      echo "$NAME is running"; exit 0
+    fi
+    echo "$NAME is stopped"; exit 1 ;;
+  *) echo "Usage: $0 {start|stop|restart|status}"; exit 1 ;;
+esac
