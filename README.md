@@ -36,6 +36,11 @@ make test
 ./deploy/deploy.sh
 ```
 
+Deployment is persistent. The host builds a self-contained installer, stores it
+on the SD data partition, installs the runtime under JFFS2, registers a boot
+fragment without replacing an existing application autorun, and starts the
+scanner. The SD data partition must be mounted read-write at `/media`.
+
 Open `http://192.168.2.1:8050/`, choose a squelch threshold, and press
 **Full Scan**. Click any numbered channel to hold it. **Stop receiver** calls
 the firmware `/radio/stop` endpoint and releases the radio.
@@ -65,18 +70,49 @@ Then open `http://127.0.0.1:8050`. The UI loads locally, but radio operations
 still require a reachable API. For a deployed scanner, leave the API base blank
 so requests use the same-origin reverse proxy.
 
-## Installed resources
+## Persistent storage layout
 
-The deployer owns only these resources:
+The deployment follows the Pluto application storage policy:
 
-- `/www-cb-scanner`
-- `/etc/lighttpd-cb-scanner.conf`
-- `/etc/init.d/S82lighttpd-cb-scanner`
-- `/var/run/lighttpd-cb-scanner.pid`
-- `/var/log/lighttpd-cb-scanner-*.log`
+- `/mnt/jffs2/pluto_cb_scanner` — persistent web files, lighttpd configuration,
+  service wrapper, install metadata, and uninstall helper.
+- `/tmp/pluto_cb_scanner` — non-persistent PID, logs, and runtime state. This is
+  recreated at every boot.
+- `/media/pluto_cb_scanner/install` — self-contained SD-card installer and its
+  payload. Future large read-only application data belongs under
+  `/media/pluto_cb_scanner`, not in JFFS2.
+- `/mnt/jffs2/autorun.d/82-cb-scanner.sh` — scanner boot fragment.
+
+The firmware sources only `/mnt/jffs2/autorun.sh`. On first persistent install,
+the scanner preserves an existing autorun as
+`/mnt/jffs2/autorun.d/50-preexisting-autorun.sh` and installs a small dispatcher.
+Each fragment runs in its own subshell, so an `exit` or failure in one app does
+not suppress the others.
+
+Reinstall or repair directly from the SD card on the Pluto:
+
+```sh
+cd /media/pluto_cb_scanner/install
+chmod 755 install-from-sd.sh
+./install-from-sd.sh --start
+```
+
+Build the installer locally without deploying it:
+
+```sh
+./tools/build_sd_installer.sh
+```
+
+Verify the installed layout and exercise the autorun path without rebooting:
+
+```sh
+./tools/verify_persistent_deploy.sh --restart-test
+```
 
 It does not modify port 80, `/www`, the firmware lighttpd configuration, or the
-resident API on port 8081. Remove it with `./deploy/undeploy.sh`.
+resident API on port 8081. Stop it without removing persistent files using
+`./deploy/undeploy.sh --stop-only`. Remove its JFFS2 runtime, transient data, SD
+installer, and boot fragment using `./deploy/undeploy.sh`.
 
 ## Scanner behavior
 

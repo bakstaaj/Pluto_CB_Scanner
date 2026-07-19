@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+PATH="/ucrt64/bin:/usr/bin:/bin:$PATH"
+export PATH
+
 BASE_URL="${BASE_URL:-http://192.168.2.1}"
 
 if [ "${CONFIRM_LIVE_TX:-}" != "YES" ]; then
