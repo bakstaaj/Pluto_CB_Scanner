@@ -1,15 +1,24 @@
 #!/bin/sh
 
 DAEMON=/usr/sbin/lighttpd
-CONF=/etc/lighttpd-cb-scanner.conf
-PIDFILE=/var/run/lighttpd-cb-scanner.pid
+APP_ROOT=/mnt/jffs2/pluto_cb_scanner
+RUNTIME_ROOT=/tmp/pluto_cb_scanner
+CONF=$APP_ROOT/lighttpd-cb-scanner.conf
+PIDFILE=$RUNTIME_ROOT/lighttpd-cb-scanner.pid
 NAME=lighttpd-cb-scanner
 
 start() {
+  mkdir -p "$RUNTIME_ROOT"
   if [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
     echo "$NAME already running"
     return 0
   fi
+  rm -f "$PIDFILE"
+  if [ ! -s "$CONF" ]; then
+    echo "$NAME configuration is missing: $CONF" >&2
+    return 1
+  fi
+  "$DAEMON" -tt -f "$CONF" || return 1
   echo "Starting $NAME"
   start-stop-daemon -S -q -p "$PIDFILE" -x "$DAEMON" -- -f "$CONF"
 }

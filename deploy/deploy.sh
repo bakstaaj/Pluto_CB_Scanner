@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+PATH="/ucrt64/bin:/usr/bin:/bin:$PATH"
+export PATH
+
 PLUTO_HOST="${PLUTO_HOST:-192.168.2.1}"
 PLUTO_USER="${PLUTO_USER:-root}"
 PORT="${PORT:-8050}"
@@ -8,10 +11,11 @@ API_PORT="${API_PORT:-8081}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-WEB_DIR="$PROJECT_DIR/www"
-REMOTE_DOCROOT=/www-cb-scanner
-REMOTE_CONF=/etc/lighttpd-cb-scanner.conf
-REMOTE_INIT=/etc/init.d/S82lighttpd-cb-scanner
+BUILD_INSTALLER="$PROJECT_DIR/tools/build_sd_installer.sh"
+REMOTE_APP_ROOT=/mnt/jffs2/pluto_cb_scanner
+REMOTE_RUNTIME_ROOT=/tmp/pluto_cb_scanner
+REMOTE_SD_ROOT=/media/pluto_cb_scanner
+REMOTE_INSTALLER=$REMOTE_SD_ROOT/install
 CRED_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/pluto-cb-scanner/deploy.env"
 SSH_OPTIONS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
 
@@ -56,52 +60,65 @@ esac
 [ "$API_PORT" -ge 1 ] && [ "$API_PORT" -le 65535 ] || fail "API_PORT must be 1..65535"
 [ "$PORT" -ne "$API_PORT" ] || fail "PORT and API_PORT must be different"
 
-for file in index.html app.css app.js; do
-  [ -s "$WEB_DIR/$file" ] || fail "missing web asset: $WEB_DIR/$file"
-done
-for file in "$SCRIPT_DIR/lighttpd-cb-scanner.conf.in" "$SCRIPT_DIR/S82lighttpd-cb-scanner"; do
+for file in \
+  "$PROJECT_DIR/www/index.html" \
+  "$PROJECT_DIR/www/app.css" \
+  "$PROJECT_DIR/www/app.js" \
+  "$SCRIPT_DIR/lighttpd-cb-scanner.conf.in" \
+  "$SCRIPT_DIR/S82lighttpd-cb-scanner" \
+  "$SCRIPT_DIR/autorun-dispatcher.sh" \
+  "$SCRIPT_DIR/82-cb-scanner-autorun.sh" \
+  "$SCRIPT_DIR/install-from-sd.sh" \
+  "$SCRIPT_DIR/uninstall-on-pluto.sh" \
+  "$BUILD_INSTALLER"; do
   [ -s "$file" ] || fail "missing deploy asset: $file"
 done
 
 log "checking SSH access to $PLUTO_USER@$PLUTO_HOST"
 ssh_cmd true || fail "cannot reach Pluto over SSH"
 ssh_cmd "command -v lighttpd >/dev/null 2>&1" || fail "lighttpd is not installed"
-ssh_cmd "wget -q -O - http://127.0.0.1:$API_PORT/system/health | grep -q '\"ok\"'" || fail "resident radio API is not healthy on port $API_PORT"
+ssh_cmd "wget -q -O - http://127.0.0.1:$API_PORT/system/health | grep -q '\"ok\"'" || \
+  fail "resident radio API is not healthy on port $API_PORT"
+ssh_cmd "test -d /mnt/jffs2 && test -w /mnt/jffs2" || fail "/mnt/jffs2 is unavailable or not writable"
+ssh_cmd "grep -qs ' /media ' /proc/mounts && test -w /media" || \
+  fail "the SD data partition is not mounted read-write at /media"
 
 LISTENERS="$(ssh_cmd "netstat -tln 2>/dev/null || true")"
 if printf '%s\n' "$LISTENERS" | grep -q ":$PORT "; then
   EXISTING=0
+  ssh_cmd "[ -s $REMOTE_RUNTIME_ROOT/lighttpd-cb-scanner.pid ] && kill -0 \$(cat $REMOTE_RUNTIME_ROOT/lighttpd-cb-scanner.pid) 2>/dev/null" && EXISTING=1 || true
   ssh_cmd "[ -s /var/run/lighttpd-cb-scanner.pid ] && kill -0 \$(cat /var/run/lighttpd-cb-scanner.pid) 2>/dev/null" && EXISTING=1 || true
   [ "$EXISTING" -eq 1 ] || fail "port $PORT is owned by another service"
 fi
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
-  log "preflight passed; no remote files changed"
+  log "persistent-deploy preflight passed; no remote files changed"
   exit 0
 fi
 
 STAGE_DIR="$(mktemp -d "$PROJECT_DIR/.deploy-stage.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
-sed -e "s/@PORT@/$PORT/g" -e "s/@API_PORT@/$API_PORT/g" \
-  "$SCRIPT_DIR/lighttpd-cb-scanner.conf.in" > "$STAGE_DIR/lighttpd-cb-scanner.conf"
+INSTALLER_DIR="$STAGE_DIR/PlutoCBScannerInstall"
+PORT="$PORT" API_PORT="$API_PORT" "$BUILD_INSTALLER" --output "$INSTALLER_DIR"
 
-log "stopping the prior CB scanner instance"
-ssh_cmd "[ -x $REMOTE_INIT ] && $REMOTE_INIT stop || true"
-ssh_cmd "mkdir -p $REMOTE_DOCROOT"
+log "uploading self-contained installer to persistent SD storage"
+ssh_cmd "mkdir -p $REMOTE_SD_ROOT && rm -rf $REMOTE_INSTALLER.new"
+scp_cmd -r "$INSTALLER_DIR" "$PLUTO_USER@$PLUTO_HOST:$REMOTE_INSTALLER.new"
+ssh_cmd "rm -rf $REMOTE_INSTALLER.previous; [ ! -d $REMOTE_INSTALLER ] || mv $REMOTE_INSTALLER $REMOTE_INSTALLER.previous; mv $REMOTE_INSTALLER.new $REMOTE_INSTALLER; rm -rf $REMOTE_INSTALLER.previous"
 
-log "uploading web assets and service files"
-scp_cmd "$WEB_DIR/index.html" "$WEB_DIR/app.css" "$WEB_DIR/app.js" "$PLUTO_USER@$PLUTO_HOST:$REMOTE_DOCROOT/"
-scp_cmd "$STAGE_DIR/lighttpd-cb-scanner.conf" "$PLUTO_USER@$PLUTO_HOST:$REMOTE_CONF"
-scp_cmd "$SCRIPT_DIR/S82lighttpd-cb-scanner" "$PLUTO_USER@$PLUTO_HOST:$REMOTE_INIT"
-ssh_cmd "chmod 755 $REMOTE_INIT && lighttpd -tt -f $REMOTE_CONF"
+INSTALL_ARG=--start
+[ "$NO_START" -eq 1 ] && INSTALL_ARG=--no-start
+log "installing runtime code under /mnt/jffs2"
+ssh_cmd "chmod 755 $REMOTE_INSTALLER/install-from-sd.sh && $REMOTE_INSTALLER/install-from-sd.sh $INSTALL_ARG"
 
 if [ "$NO_START" -eq 1 ]; then
-  log "installed without starting; run $REMOTE_INIT start on the Pluto"
+  log "installed persistently without starting; run $REMOTE_APP_ROOT/cb-scanner-service start on the Pluto"
   exit 0
 fi
 
-ssh_cmd "$REMOTE_INIT start"
 sleep 1
 ssh_cmd "wget -q -O - http://127.0.0.1:$PORT/ | grep -q 'CB-40 Scanner'" || fail "web health check failed"
 ssh_cmd "wget -q -O - http://127.0.0.1:$PORT/system/health | grep -q '\"ok\"'" || fail "API proxy health check failed"
-log "ready at http://$PLUTO_HOST:$PORT/"
+ssh_cmd "test -s $REMOTE_RUNTIME_ROOT/lighttpd-cb-scanner.pid && kill -0 \$(cat $REMOTE_RUNTIME_ROOT/lighttpd-cb-scanner.pid)" || fail "persistent service is not running"
+log "persistent installation ready at http://$PLUTO_HOST:$PORT/"
+log "code=$REMOTE_APP_ROOT runtime=$REMOTE_RUNTIME_ROOT installer=$REMOTE_INSTALLER"

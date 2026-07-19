@@ -545,15 +545,18 @@ directory through a shell trap.
 
 The scanner deployment sequence is:
 
-1. stop the previous application service if present;
-2. create the dedicated remote document root;
-3. upload `index.html`, `app.css`, and `app.js` with `scp -O`;
-4. upload the rendered lighttpd configuration;
-5. upload the init script;
-6. set init-script permissions;
-7. validate configuration with `lighttpd -tt`;
-8. start the application service;
-9. verify both the web page and proxied firmware health endpoint.
+1. verify JFFS2 is writable and the SD data partition is mounted at `/media`;
+2. build a self-contained installer with the selected application/API ports;
+3. upload the installer atomically to `/media/pluto_cb_scanner/install`;
+4. run that same installer on the Pluto;
+5. stop the prior persistent or legacy scanner service;
+6. copy web/config/service files to `/mnt/jffs2/pluto_cb_scanner`;
+7. preserve any pre-existing autorun and install the shared `autorun.d`
+   dispatcher plus scanner fragment;
+8. migrate away from the former rootfs-only scanner files;
+9. validate configuration with `lighttpd -tt`;
+10. start the persistent application service;
+11. verify the web page, API proxy, PID, and service process.
 
 The actual command is:
 
@@ -575,16 +578,30 @@ or proxy problem from a host-PC networking problem.
 Each app should own unique resources. This scanner owns only:
 
 ```text
-/www-cb-scanner
-/etc/lighttpd-cb-scanner.conf
-/etc/init.d/S82lighttpd-cb-scanner
-/var/run/lighttpd-cb-scanner.pid
-/var/log/lighttpd-cb-scanner-*.log
+/mnt/jffs2/pluto_cb_scanner
+/mnt/jffs2/autorun.d/82-cb-scanner.sh
+/tmp/pluto_cb_scanner
+/media/pluto_cb_scanner
 ```
 
 Do not overwrite `/www`, the port-80 lighttpd configuration, the firmware API,
-or another application's service files. Pick a unique port, document root,
-config filename, init filename, PID file, and log names for every app.
+or another application's service files. Persistent small code and configuration
+belong under `/mnt/jffs2`; PID files, logs, locks, and mutable runtime state
+belong under `/tmp`; installation scripts and large read-only assets belong
+under `/media` on the SD card.
+
+The firmware sources one `/mnt/jffs2/autorun.sh`. The scanner therefore installs
+a dispatcher and runs every `/mnt/jffs2/autorun.d/*.sh` fragment in its own
+subshell. A pre-existing monolithic autorun is retained as
+`50-preexisting-autorun.sh`, so the scanner can coexist with the Satellite
+Tracker and an `exit` in one startup script cannot suppress another app.
+
+The retained SD package is also the repair path:
+
+```sh
+cd /media/pluto_cb_scanner/install
+./install-from-sd.sh --start
+```
 
 ### Removal and rollback
 

@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+PATH="/ucrt64/bin:/usr/bin:/bin:$PATH"
+export PATH
+
 PLUTO_HOST="${PLUTO_HOST:-192.168.2.1}"
 PLUTO_USER="${PLUTO_USER:-root}"
 CRED_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/pluto-cb-scanner"
